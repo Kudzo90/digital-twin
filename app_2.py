@@ -100,7 +100,10 @@ def chat(message, history):
     #messages = system + history + [{"role": "user", "content": message}]
     messages = system + _clean_history(history) + [{"role": "user", "content": message}]
     response = client.chat.completions.create(
-        model=MODEL_NAME, messages=messages, tools=tools
+        model=MODEL_NAME,
+        messages=messages,
+        tools=tools,
+        reasoning_effort="none",
     )
     while response.choices[0].finish_reason == "tool_calls":
         message = response.choices[0].message
@@ -109,7 +112,10 @@ def chat(message, history):
         messages.append(message)
         messages.extend(results)
         response = client.chat.completions.create(
-            model=MODEL_NAME, messages=messages, tools=tools
+            model=MODEL_NAME,
+            messages=messages,
+            tools=tools,
+            reasoning_effort="none",
         )
     final_message = response.choices[0].message
     text_calls, clean_text = _text_tool_calls(final_message.content or "")
