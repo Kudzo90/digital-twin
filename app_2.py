@@ -18,6 +18,12 @@ client = OpenAI(
 
 MODEL_NAME = os.getenv("LLM_MODEL", os.getenv("OLLAMA_MODEL", "llama3.2:latest"))
 
+# --- startup diagnostics: printed once when the app imports ---
+print(f"[startup] LLM_BASE_URL = {os.getenv('LLM_BASE_URL', '<unset>')}")
+print(f"[startup] LLM_MODEL    = {MODEL_NAME}")
+print(f"[startup] LLM_API_KEY set: {bool(os.getenv('LLM_API_KEY'))}")
+# ----------------------------------------------------------------
+
 system = [{"role": "system", "content": TWIN_SYSTEM_PROMPT}]
 
 
