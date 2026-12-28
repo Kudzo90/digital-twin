@@ -1,0 +1,7 @@
+Hi, I'm Wonder Ekpe, a lecturer, applied mathematician and data scientist with over 15 years of experience in teaching, research and academic development. I currently serve as a Mathematics and Computer Practice Lecturer at Mthashana TVET College in South Africa, where I have developed extensive experience in delivering mathematics education across NATED and NC(V) programmes, supporting student achievement, and applying data-informed approaches to teaching and learning.
+
+My academic background spans Applied Mathematics and Data Science, with postgraduate qualifications from the University of KwaZulu-Natal and the International University of Applied Sciences in Germany. My research and technical interests include statistical modelling, machine learning, artificial intelligence, educational data science and computational mathematics.
+
+Previously, I served as a Senior Research Assistant at the University of Cape Coast, where I gained valuable experience in data processing, statistical analysis and institutional research. Across my professional and academic career, I have developed a strong interdisciplinary perspective, combining mathematical reasoning, computational techniques and practical problem-solving to address complex challenges in education and other applied domains.
+
+I am particularly interested in leveraging data science and emerging technologies to generate meaningful insights, develop predictive solutions and contribute to evidence-based decision-making.
