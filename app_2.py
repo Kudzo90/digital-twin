@@ -11,18 +11,23 @@ import gradio as gr
 
 load_dotenv(override=False)
 
+# client = OpenAI(
+#     base_url=os.getenv("LLM_BASE_URL", "http://localhost:11434/v1"),
+#     api_key=os.getenv("LLM_API_KEY", "OLLAMA_API_KEY"),
+# )
+
+# MODEL_NAME = os.getenv("LLM_MODEL", os.getenv("OLLAMA_MODEL", "llama3.2:latest"))
+
 client = OpenAI(
-    base_url=os.getenv("LLM_BASE_URL", "http://localhost:11434/v1"),
-    api_key=os.getenv("LLM_API_KEY", "OLLAMA_API_KEY"),
+    base_url="http://localhost:11434/v1",  # Point to local Ollama
+    api_key="OLLAMA_API_KEY"               # Required but ignored by Ollama
 )
 
-MODEL_NAME = os.getenv("LLM_MODEL", os.getenv("OLLAMA_MODEL", "llama3.2:latest"))
-
-# --- startup diagnostics: printed once when the app imports ---
-print(f"[startup] LLM_BASE_URL = {os.getenv('LLM_BASE_URL', '<unset>')}")
-print(f"[startup] LLM_MODEL    = {MODEL_NAME}")
-print(f"[startup] LLM_API_KEY set: {bool(os.getenv('LLM_API_KEY'))}")
-# ----------------------------------------------------------------
+# MODEL_NAME = "gpt-5.4-mini"
+# llama3.2 often prints a tool request as prose instead of returning a
+# structured tool call. Keep the model configurable for Ollama installs.
+#MODEL_NAME = os.getenv("OLLAMA_MODEL", "llama3.1:8b")
+MODEL_NAME = os.getenv("OLLAMA_MODEL", "llama3.2:latest")
 
 system = [{"role": "system", "content": TWIN_SYSTEM_PROMPT}]
 
@@ -77,10 +82,23 @@ def _text_tool_calls(content):
         content = content[:start] + content[end:]
     return calls, content.strip()
 
+def _clean_history(history):
+    """Keep only role + plain-text content, which every provider accepts."""
+    cleaned = []
+    for turn in history:
+        content = turn.get("content")
+        if isinstance(content, list):  # Gradio may use [{"type": "text", "text": "..."}]
+            content = "".join(
+                part.get("text", "") for part in content if isinstance(part, dict)
+            )
+        if turn.get("role") in ("user", "assistant") and content:
+            cleaned.append({"role": turn["role"], "content": content})
+    return cleaned
 
 def chat(message, history):
     # history is a list of {"role": ..., "content": ...} dicts
-    messages = system + history + [{"role": "user", "content": message}]
+    #messages = system + history + [{"role": "user", "content": message}]
+    messages = system + _clean_history(history) + [{"role": "user", "content": message}]
     response = client.chat.completions.create(
         model=MODEL_NAME, messages=messages, tools=tools
     )
