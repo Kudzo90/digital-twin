@@ -1,0 +1,16 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example_2
+
+# Python and Gradio local state
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.gradio/
+
+# Editor and OS files
+.DS_Store
+.idea/
+.vscode/
