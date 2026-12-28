@@ -11,27 +11,44 @@ import gradio as gr
 
 load_dotenv(override=False)
 
-# client = OpenAI(
-#     base_url=os.getenv("LLM_BASE_URL", "http://localhost:11434/v1"),
-#     api_key=os.getenv("LLM_API_KEY", "OLLAMA_API_KEY"),
-# )
-
-# MODEL_NAME = os.getenv("LLM_MODEL", os.getenv("OLLAMA_MODEL", "llama3.2:latest"))
-
+# ---------------------------------------------------------------------------
+# Client — driven entirely by environment variables so the same code works
+# with Ollama locally, Groq on Render, or any OpenAI-compatible endpoint.
+#   LLM_BASE_URL  — e.g. https://api.groq.com/openai/v1
+#   LLM_API_KEY   — provider API key
+#   LLM_MODEL     — e.g. llama-3.3-70b-versatile (Groq) or llama3.2:latest (Ollama)
+# ---------------------------------------------------------------------------
 client = OpenAI(
-    base_url="http://localhost:11434/v1",  # Point to local Ollama
-    api_key="OLLAMA_API_KEY"               # Required but ignored by Ollama
+    base_url=os.getenv("LLM_BASE_URL", "http://localhost:11434/v1"),
+    api_key=os.getenv("LLM_API_KEY", "OLLAMA_API_KEY"),
 )
 
-# MODEL_NAME = "gpt-5.4-mini"
-# llama3.2 often prints a tool request as prose instead of returning a
-# structured tool call. Keep the model configurable for Ollama installs.
-#MODEL_NAME = os.getenv("OLLAMA_MODEL", "llama3.1:8b")
-MODEL_NAME = os.getenv("OLLAMA_MODEL", "llama3.2:latest")
+MODEL_NAME = os.getenv("LLM_MODEL", os.getenv("OLLAMA_MODEL", "llama3.2:latest"))
 
 system = [{"role": "system", "content": TWIN_SYSTEM_PROMPT}]
 
 
+# ---------------------------------------------------------------------------
+# Helper: strip Gradio-6 multi-part content so every provider gets plain text
+# ---------------------------------------------------------------------------
+def _clean_history(history):
+    """Return only role + plain-text content, which every provider accepts."""
+    cleaned = []
+    for turn in history:
+        content = turn.get("content")
+        if isinstance(content, list):  # Gradio 6 may use [{"type": "text", "text": "..."}]
+            content = "".join(
+                part.get("text", "") for part in content if isinstance(part, dict)
+            )
+        if turn.get("role") in ("user", "assistant") and content:
+            cleaned.append({"role": turn["role"], "content": content})
+    return cleaned
+
+
+# ---------------------------------------------------------------------------
+# Helper: parse tool calls that some models emit as plain JSON text instead
+# of a structured tool_calls response field.
+# ---------------------------------------------------------------------------
 def _text_tool_calls(content):
     """Extract the JSON tool-call form some Ollama models emit as plain text."""
     if not content:
@@ -40,7 +57,10 @@ def _text_tool_calls(content):
     calls = []
     # Accept either {"name": ..., "arguments": {...}} or the older
     # function-call shape {"name": ..., "parameters": {...}}.
-    pattern = re.compile(r"\{\s*\"name\"\s*:\s*\"(record_[a-z_]+)\"\s*,\s*\"(?:arguments|parameters)\"\s*:", re.S)
+    pattern = re.compile(
+        r"\{\s*\"name\"\s*:\s*\"(record_[a-z_]+)\"\s*,\s*\"(?:arguments|parameters)\"\s*:",
+        re.S,
+    )
     matches = list(pattern.finditer(content))
     ranges = []
     for match in matches:
@@ -73,7 +93,15 @@ def _text_tool_calls(content):
             continue
         try:
             payload = json.loads(content[start:end])
-            calls.append({"function": {"name": payload["name"], "arguments": json.dumps(payload.get("arguments", payload.get("parameters", {})))}, "id": f"text-call-{len(calls)}"})
+            calls.append({
+                "function": {
+                    "name": payload["name"],
+                    "arguments": json.dumps(
+                        payload.get("arguments", payload.get("parameters", {}))
+                    ),
+                },
+                "id": f"text-call-{len(calls)}",
+            })
             ranges.append((start, end))
         except (ValueError, KeyError, TypeError):
             continue
@@ -82,41 +110,42 @@ def _text_tool_calls(content):
         content = content[:start] + content[end:]
     return calls, content.strip()
 
-def _clean_history(history):
-    """Keep only role + plain-text content, which every provider accepts."""
-    cleaned = []
-    for turn in history:
-        content = turn.get("content")
-        if isinstance(content, list):  # Gradio may use [{"type": "text", "text": "..."}]
-            content = "".join(
-                part.get("text", "") for part in content if isinstance(part, dict)
-            )
-        if turn.get("role") in ("user", "assistant") and content:
-            cleaned.append({"role": turn["role"], "content": content})
-    return cleaned
 
+# ---------------------------------------------------------------------------
+# Core chat function
+# ---------------------------------------------------------------------------
 def chat(message, history):
-    # history is a list of {"role": ..., "content": ...} dicts
-    #messages = system + history + [{"role": "user", "content": message}]
     messages = system + _clean_history(history) + [{"role": "user", "content": message}]
-    response = client.chat.completions.create(
-        model=MODEL_NAME,
-        messages=messages,
-        tools=tools,
-        reasoning_effort="none",
-    )
+
+    # Build kwargs — no provider-specific extras so the same code works with
+    # Ollama, Groq, and standard OpenAI chat models.
+    call_kwargs = dict(model=MODEL_NAME, messages=messages, tools=tools)
+
+    try:
+        response = client.chat.completions.create(**call_kwargs)
+    except Exception as exc:
+        err = str(exc)
+        if "429" in err or "rate" in err.lower():
+            return "I'm receiving too many requests right now — please try again in a moment."
+        if "402" in err or "insufficient" in err.lower() or "quota" in err.lower():
+            return "There's a billing or quota issue with the AI provider. Please check your API key and account balance."
+        raise
+
+    # Agentic tool-call loop
     while response.choices[0].finish_reason == "tool_calls":
-        message = response.choices[0].message
-        tool_calls = message.tool_calls
+        msg = response.choices[0].message
+        tool_calls = msg.tool_calls
         results = handle_tool_calls(tool_calls)
-        messages.append(message)
+        messages.append(msg)
         messages.extend(results)
-        response = client.chat.completions.create(
-            model=MODEL_NAME,
-            messages=messages,
-            tools=tools,
-            reasoning_effort="none",
-        )
+        try:
+            response = client.chat.completions.create(**call_kwargs | {"messages": messages})
+        except Exception as exc:
+            err = str(exc)
+            if "429" in err or "rate" in err.lower():
+                return "I'm receiving too many requests right now — please try again in a moment."
+            raise
+
     final_message = response.choices[0].message
     text_calls, clean_text = _text_tool_calls(final_message.content or "")
     if text_calls:
@@ -129,11 +158,25 @@ def chat(message, history):
             ],
         })
         messages.extend(handle_tool_calls(text_calls))
-        response = client.chat.completions.create(model=MODEL_NAME, messages=messages)
-        return response.choices[0].message.content or "I’m sorry, I couldn’t put together a response."
-    return clean_text
+        try:
+            response = client.chat.completions.create(
+                **call_kwargs | {"messages": messages, "tools": None}
+            )
+        except Exception as exc:
+            err = str(exc)
+            if "429" in err or "rate" in err.lower():
+                return "I'm receiving too many requests right now — please try again in a moment."
+            raise
+        return (
+            response.choices[0].message.content
+            or "I'm sorry, I couldn't put together a response."
+        )
+    return clean_text or "I'm sorry, I couldn't put together a response."
 
 
+# ---------------------------------------------------------------------------
+# Gradio UI
+# ---------------------------------------------------------------------------
 if __name__ == "__main__":
     with gr.Blocks(title="Digital Twin") as demo:
         gr.Markdown("# Digital Twin")
