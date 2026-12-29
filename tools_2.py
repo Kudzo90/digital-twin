@@ -3,7 +3,7 @@ import os
 import requests
 from dotenv import load_dotenv
 
-load_dotenv(override=False)
+load_dotenv(override=True)
 
 pushover_user = os.getenv("PUSHOVER_USER")
 pushover_token = os.getenv("PUSHOVER_TOKEN")
@@ -96,32 +96,15 @@ tool_map = {
 }
 
 
-# ---------------------------------------------------------------------------
-# Helper: read a field from either an SDK object (tc.function.name) or a plain
-# dict (tc["function"]["name"]) — the text-fallback path in app_2.py sends
-# dicts, while the structured API path sends SDK objects.
-# ---------------------------------------------------------------------------
-def _field(tc, *keys):
-    """Navigate nested attributes or dict keys, whichever the object supports."""
-    obj = tc
-    for key in keys:
-        if isinstance(obj, dict):
-            obj = obj[key]
-        else:
-            obj = getattr(obj, key)
-    return obj
-
-
 def handle_tool_calls(tool_calls):
     results = []
     for tool_call in tool_calls:
-        tool_name = _field(tool_call, "function", "name")
-        arguments = json.loads(_field(tool_call, "function", "arguments"))
-        tool_call_id = _field(tool_call, "id")
+        tool_name = tool_call.function.name
+        arguments = json.loads(tool_call.function.arguments)
         print(f"Tool called: {tool_name}", flush=True)
         tool = tool_map.get(tool_name)
         result = tool(**arguments) if tool else "Unknown tool: " + tool_name
         results.append(
-            {"role": "tool", "content": json.dumps(result), "tool_call_id": tool_call_id}
+            {"role": "tool", "content": json.dumps(result), "tool_call_id": tool_call.id}
         )
     return results
