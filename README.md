@@ -1,6 +1,6 @@
 # Digital Twin
 
-A conversational "digital twin" web app that lets visitors talk to an AI representation of **Wonder Ekpe** — a Lecturer at Mthashana TVET College and former Senior Research Assistant at the University of Cape Coast.
+A conversational "digital twin" web app that lets visitors talk to an AI representation of **me** — a Lecturer at Mthashana TVET College and former Senior Research Assistant at the University of Cape Coast.
 
 Built with **Gradio**, the **OpenAI Python SDK**, and **Groq** (for cloud hosting) or **Ollama** (for local development).
 
